@@ -107,3 +107,17 @@ def test_installer_network_choice(db, tmp_path):
     (tmp_path / "allow_network.txt").write_text("1")
     apply_network_choice(db, tmp_path)
     assert bind_host(db) == "0.0.0.0"
+
+
+def test_installer_model_choice(db, tmp_path):
+    from mailcleaner.__main__ import apply_installer_choices
+    (tmp_path / "model.txt").write_text("qwen2.5:14b")
+    apply_installer_choices(db, tmp_path)
+    assert db.get_setting("model") == "qwen2.5:14b" and not (tmp_path / "model.txt").exists()
+    (tmp_path / "model.txt").write_text("hf.co/someone/model-GGUF:Q4_K_M")
+    apply_installer_choices(db, tmp_path)
+    assert db.get_setting("model") == "hf.co/someone/model-GGUF:Q4_K_M"
+    (tmp_path / "model.txt").write_text("bad name; rm -rf")
+    apply_installer_choices(db, tmp_path)
+    assert db.get_setting("model") == "hf.co/someone/model-GGUF:Q4_K_M"  # rejected, unchanged
+    assert not (tmp_path / "model.txt").exists()

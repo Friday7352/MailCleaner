@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import logging
+import re
 import sys
 import threading
 import webbrowser
@@ -53,7 +54,7 @@ def boot():
     vault = SecretStore(paths.secrets_path(data))
     if not vault.get(SESSION_KEY):
         vault.set(SESSION_KEY, auth.new_session_key())
-    apply_network_choice(db, data)
+    apply_installer_choices(db, data)
     result = migrate.run_marker_import(db, vault, paths.import_marker(data))
     # Fall back to looking for v1 ourselves if there was no marker or the marker import failed.
     if (result is None or "error" in result) and not db.mailboxes():
@@ -63,18 +64,29 @@ def boot():
     return db, vault
 
 
-def apply_network_choice(db, data) -> None:
-    """2.3: the installer's "Phone and other computers" checkbox leaves allow_network.txt ("1" or "0")."""
-    marker = data / "allow_network.txt"
-    if not marker.is_file():
-        return
-    try:
-        value = marker.read_text(encoding="utf-8-sig").strip()
-        if value in ("0", "1"):
-            db.set_setting("allow_network", value)
-        marker.unlink()
-    except OSError as e:
-        log.warning("Couldn't read the installer's network choice: %s", e)
+MODEL_NAME = re.compile(r"^[\w.\-/]+(:[\w.\-]+)?$")
+
+
+def apply_installer_choices(db, data) -> None:
+    """Choices made in the installer, handed over as small files in the data folder and removed once read:
+    allow_network.txt ("1"/"0", the "Phone and other computers" checkbox) and model.txt (the AI model page)."""
+    checks = {"allow_network.txt": ("allow_network", lambda v: v in ("0", "1")),
+              "model.txt": ("model", lambda v: bool(MODEL_NAME.match(v)))}
+    for name, (key, ok) in checks.items():
+        marker = data / name
+        if not marker.is_file():
+            continue
+        try:
+            value = marker.read_text(encoding="utf-8-sig").strip()
+            if ok(value):
+                db.set_setting(key, value)
+                log.info("Installer choice applied: %s = %s", key, value)
+            marker.unlink()
+        except OSError as e:
+            log.warning("Couldn't read the installer's choice in %s: %s", name, e)
+
+
+apply_network_choice = apply_installer_choices  # older name, kept for callers
 
 
 def bind_host(db) -> str:

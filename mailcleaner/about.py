@@ -11,6 +11,7 @@ CHANGES: list[tuple[str, list[str]]] = [
         "Settings > Phone and other computers: scan a QR code to open Mail Cleaner on your phone.",
         "Backup & restore your filters, email types, allowlist and settings (passwords are never included).",
         "The installer has a checkbox to allow your phone and other computers on your network.",
+        "The installer checks your graphics card and free space, and recommends an AI model that fits.",
     ]),
 ]
 

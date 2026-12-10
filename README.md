@@ -29,11 +29,22 @@ Unsubscribing doesn't work when every company sells your address to the next one
 
 ## Install
 
-You need **64-bit Windows 10 or 11**, an internet connection for setup, and about 6 GB of disk space for the AI model. An NVIDIA or AMD GPU makes it much faster, but the CPU works too.
+You need **64-bit Windows 10 or 11**, an internet connection for setup, and 1 to 10 GB of disk space, depending on the AI model you pick. An NVIDIA or AMD GPU makes it much faster, but the CPU works too.
 
 1. Download **`Mail Cleaner Setup x.y.z.exe`** from the [latest release](../../releases/latest) and run it.
    - The installer isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
-2. Choose your options:
+2. **Welcome:** if Mail Cleaner is already installed, Setup says so and whether this is an update, a reinstall or an older version. Updating keeps all your settings.
+3. **AI model:** Setup checks your graphics card, memory and free disk space, and lists the models you could use:
+
+   | Model | Download | Best for |
+   |---|---|---|
+   | qwen2.5:1.5b | 1 GB | Older PCs; fastest, least accurate |
+   | qwen2.5:3b | 1.9 GB | PCs without a gaming graphics card |
+   | qwen2.5:7b | 4.7 GB | Graphics cards with 6 GB or more (the default) |
+   | qwen2.5:14b | 9 GB | Graphics cards with 12 GB or more; most accurate |
+
+   The best fit is marked **Recommended**. Models already on your PC are marked **Downloaded**, so they need no download, and any model that won't fit on your disk is greyed out. You can also skip this and pick a model later in **Settings → AI**.
+4. Choose your options:
 
    | Option | What it does |
    |---|---|
@@ -41,11 +52,10 @@ You need **64-bit Windows 10 or 11**, an internet connection for setup, and abou
    | Desktop shortcut | Adds a desktop icon |
    | Start when I sign in | Starts it in the tray whenever you sign in to Windows |
    | **Phone and other computers on my network** | Opens port 8765 in Windows Firewall, private networks only, so your phone and other PCs can open the dashboard. Untick it to allow only this PC |
-   | Install Ollama if it's missing | Installs Ollama with winget |
-   | Download the AI model | Downloads `qwen2.5:7b` (about 4.7 GB) if you don't have it |
+   | Install Ollama if it's missing | Installs Ollama with winget (shown as already installed if you have it) |
 
-3. Click **Finish**. An envelope icon appears by the clock, and the dashboard opens and asks you to choose a password.
-4. Add a mailbox under **Manage mailboxes → Add mailbox**:
+5. Click **Finish**. An envelope icon appears by the clock, and the dashboard opens and asks you to choose a password.
+6. Add a mailbox under **Manage mailboxes → Add mailbox**:
    - **Gmail:** your address plus an [app password](https://myaccount.google.com/apppasswords). This needs 2-Step Verification turned on.
    - **Hotmail / Outlook.com:** the client ID of a free Azure app registration. The dashboard walks you through creating one, then shows a Microsoft sign-in code.
 

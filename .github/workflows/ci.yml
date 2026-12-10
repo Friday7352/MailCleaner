@@ -3,7 +3,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
 
 jobs:
@@ -29,6 +29,33 @@ jobs:
         run: python -m pyflakes mailcleaner tests
       - name: Test
         run: python -m pytest -q
+
+  installer-helper:
+    # The installer's PowerShell helper, on real Windows PowerShell 5.1 (what Windows 10/11 ship with):
+    # syntax check, then the PC check behind the "AI model" page. CI machines have no GPU, so this covers
+    # the CPU-only path.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\installer\setup-helper.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Output "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
+          Write-Output "No syntax errors"
+      - name: PC check for the AI model page
+        shell: powershell
+        run: |
+          & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File installer\setup-helper.ps1 -Step detect
+          if ($LASTEXITCODE -ne 0) { Write-Output "detect exited with $LASTEXITCODE"; exit 1 }
+          $ini = Join-Path $env:TEMP "mailcleaner-detect.ini"
+          Get-Content $ini -Encoding Unicode
+          $text = Get-Content $ini -Encoding Unicode -Raw
+          if ($text -notmatch "(?m)^count=([4-9])") { Write-Output "expected at least 4 model choices"; exit 1 }
+          if ($text -notmatch "(?m)^default=qwen2\.5:") { Write-Output "expected a recommended model"; exit 1 }
+          if ($text -notmatch "(?m)^summary=Graphics: ") { Write-Output "expected a summary line"; exit 1 }
+          if ($text -notmatch "Recommended") { Write-Output "expected one model marked Recommended"; exit 1 }
 
   installer:
     runs-on: ubuntu-latest

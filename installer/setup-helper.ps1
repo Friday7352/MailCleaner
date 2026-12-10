@@ -1,5 +1,5 @@
 # Mail Cleaner installer helper. Called by Setup.exe, one step at a time:
-#   -Step stop | python | ollama | model | import | network -Allow 1|0
+#   -Step detect | stop | python | ollama | model -Model NAME | setmodel -Model NAME | import | network -Allow 1|0
 # Exit code 0 = success. Anything else stops the install with the message printed last.
 param(
     [Parameter(Mandatory = $true)][string]$Step,
@@ -129,6 +129,135 @@ switch ($Step) {
         $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' } | Select-Object -ExpandProperty IPAddress
         foreach ($ip in $ips) { Say "On your phone or another computer, open:  http://${ip}:8765" }
+        exit 0
+    }
+
+    "detect" {
+        # Looks at this PC so the installer's "AI model" page can suggest a model that fits. Writes an INI file
+        # (UTF-16, which the installer reads natively) and never fails: anything it can't find is left blank.
+        $out = Join-Path $env:TEMP "mailcleaner-detect.ini"
+        Refresh-Path
+
+        # GPU and its memory. nvidia-smi gives exact numbers for NVIDIA; for AMD the display driver's 64-bit
+        # registry value is used (the WMI AdapterRAM field tops out at 4 GB). Ollama runs on NVIDIA and AMD
+        # Radeon cards; other graphics (Intel) count as "no GPU" for the AI.
+        $gpu = ""; $vram = 0.0
+        $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+        $smiPath = if ($smi) { $smi.Source } elseif (Test-Path "$env:WINDIR\System32\nvidia-smi.exe") { "$env:WINDIR\System32\nvidia-smi.exe" } else { $null }
+        if ($smiPath) {
+            $line = & $smiPath --query-gpu=name,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
+            if ($line -match '^(.+?),\s*(\d+)') { $gpu = $Matches[1].Trim(); $vram = [math]::Round([double]$Matches[2] / 1024, 1) }
+        }
+        if (-not $gpu) {
+            $cls = "HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+            Get-ChildItem $cls -ErrorAction SilentlyContinue | ForEach-Object {
+                $p = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+                if (-not $p) { return }
+                $name = $p.DriverDesc
+                $mem = $p."HardwareInformation.qwMemorySize"
+                if ($mem -is [byte[]]) { $mem = [BitConverter]::ToUInt64($mem, 0) }
+                if ($name -and $mem -and $name -match 'NVIDIA|GeForce|RTX|Quadro|Radeon') {
+                    $gb = [math]::Round([double]$mem / 1GB, 1)
+                    if ($gb -gt $vram) { $gpu = $name; $vram = $gb }
+                }
+            }
+        }
+        $usable = ($vram -ge 2) -and ($gpu -match 'NVIDIA|GeForce|RTX|Quadro|Radeon')
+        if (-not $gpu) {
+            $vc = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($vc) { $gpu = "$($vc.Name) (not used by the AI)" }
+        }
+
+        $ram = 0
+        try { $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB) } catch {}
+
+        # Where Ollama keeps models, and the free space on that drive.
+        $dir = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "User")
+        if (-not $dir) { $dir = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "Machine") }
+        if (-not $dir) { $dir = Join-Path $env:USERPROFILE ".ollama\models" }
+        $free = 0.0; $drive = ""
+        try { $root = [IO.Path]::GetPathRoot($dir); $drive = $root.TrimEnd('\'); $free = [math]::Round((New-Object IO.DriveInfo $root).AvailableFreeSpace / 1GB, 1) } catch {}
+
+        $ollamaInstalled = [bool]((Get-Command ollama -ErrorAction SilentlyContinue) -or (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe"))
+
+        # Models already downloaded: read Ollama's manifests directly, so Ollama doesn't need to be running.
+        $have = @{}
+        $lib = Join-Path $dir "manifests\registry.ollama.ai"
+        if (Test-Path $lib) {
+            Get-ChildItem $lib -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+                $rel = $_.FullName.Substring($lib.Length + 1).Split('\')
+                if ($rel.Count -lt 3) { return }
+                $name = if ($rel[0] -eq "library") { $rel[1] } else { "$($rel[0])/$($rel[1])" }
+                $size = 0
+                try { $j = Get-Content $_.FullName -Raw | ConvertFrom-Json; foreach ($l in $j.layers) { $size += [double]$l.size } } catch {}
+                $have["${name}:$($rel[2])"] = [math]::Round($size / 1GB, 1)
+            }
+        }
+
+        # The model Mail Cleaner uses now, when updating.
+        $current = ""
+        $db = Join-Path $DataDir "mailcleaner.db"
+        if ((Test-Path $VenvPy) -and (Test-Path $db)) {
+            $code = 'import sqlite3,sys; r=sqlite3.connect(sys.argv[1]).execute("select value from settings where key=?",("model",)).fetchone(); print(r[0] if r else str())'
+            $tmp = Join-Path $env:TEMP "mailcleaner-model.py"
+            [IO.File]::WriteAllText($tmp, $code)
+            $current = & $VenvPy $tmp $db 2>$null | Select-Object -First 1
+            Remove-Item $tmp -ErrorAction SilentlyContinue
+            if ($current) { $current = "$current".Trim() } else { $current = "" }
+        }
+
+        # The choices. Sizes are Ollama's download sizes.
+        $catalog = @(
+            @{ n = "qwen2.5:1.5b"; gb = 1.0; what = "Fastest. Least accurate." },
+            @{ n = "qwen2.5:3b";   gb = 1.9; what = "Fast. Good without a gaming GPU." },
+            @{ n = "qwen2.5:7b";   gb = 4.7; what = "Very good. The default." },
+            @{ n = "qwen2.5:14b";  gb = 9.0; what = "Most accurate. Wants a 12 GB GPU." }
+        )
+        if ($usable) {
+            $rec = if ($vram -ge 11) { "qwen2.5:14b" } elseif ($vram -ge 6) { "qwen2.5:7b" } else { "qwen2.5:3b" }
+        } else {
+            $rec = if ($ram -ge 8) { "qwen2.5:3b" } else { "qwen2.5:1.5b" }
+        }
+
+        # Each row: name and size on the radio button, description and tags beside it.
+        $opts = @()
+        foreach ($c in $catalog) {
+            $tags = @()
+            $isHave = $have.ContainsKey($c.n)
+            if ($c.n -eq $rec) { $tags += "Recommended" }
+            if ($c.n -eq $current) { $tags += "In use now" }
+            if ($isHave) { $tags += "Downloaded" }
+            $fits = $isHave -or ($free -le 0) -or ($free -ge $c.gb + 1)
+            if (-not $fits) { $tags += "Not enough space" }
+            $desc = if ($tags.Count) { "$($tags -join ', '). $($c.what)" } else { $c.what }
+            $opts += @{ n = $c.n; title = "$($c.n)  ($($c.gb) GB)"; desc = $desc; fits = $fits }
+        }
+        # Up to two other models you already have (any family), so nothing needs downloading.
+        $names = @($catalog | ForEach-Object { $_.n })
+        $others = @($have.Keys | Where-Object { $names -notcontains $_ } | Sort-Object | Select-Object -First 2)
+        foreach ($o in $others) {
+            $tags = @("Downloaded"); if ($o -eq $current) { $tags = @("In use now", "Downloaded") }
+            $opts += @{ n = $o; title = "$o  ($($have[$o]) GB)"; desc = "$($tags -join ', '). Not tested with Mail Cleaner."; fits = $true }
+        }
+        $default = if ($current -and (($names -contains $current) -or $have.ContainsKey($current))) { $current } else { $rec }
+
+        $gpuText = if ($usable) { "$gpu ($vram GB)" } elseif ($gpu) { $gpu } else { "none found" }
+        $summary = "Graphics: $gpuText.   Memory: $ram GB.   Free space on ${drive}: $free GB."
+        if ($usable) { $summary += "   Recommended fits your graphics card." } else { $summary += "   No supported graphics card, so the AI runs on the CPU: smaller models are quicker." }
+        if (-not $ollamaInstalled) { $summary += "   Ollama will be installed." }
+        $lines = @("[system]", "summary=$summary", "ollama=$([int]$ollamaInstalled)", "default=$default", "current=$current", "count=$($opts.Count)")
+        for ($i = 0; $i -lt $opts.Count; $i++) {
+            $lines += "[m$($i + 1)]"; $lines += "name=$($opts[$i].n)"; $lines += "title=$($opts[$i].title)"
+            $lines += "desc=$($opts[$i].desc)"; $lines += "fits=$([int]$opts[$i].fits)"
+        }
+        [IO.File]::WriteAllText($out, ($lines -join "`r`n") + "`r`n", [Text.Encoding]::Unicode)
+        exit 0
+    }
+
+    "setmodel" {
+        # Hands the model chosen in the installer to the app (read at its next start, then deleted).
+        New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $DataDir "model.txt"), $Model)  # no BOM
         exit 0
     }
 

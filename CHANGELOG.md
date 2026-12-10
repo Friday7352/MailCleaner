@@ -20,4 +20,6 @@ First public release.
 - **Backup & restore** your filters, email types, allowlist and settings. Passwords are never included.
 - **Weekly report email**, Discord notifications, a Logs page, and a tray icon with pause, check now and a GPU on/off switch.
 - **One-click Windows installer.** It sets up Python, Ollama and the AI model, with an optional checkbox to let your phone and other computers on your network open the dashboard. It also has a clean uninstall.
+  - **AI model page:** checks your graphics card, memory and free space, recommends a model that fits, marks models you already have as downloaded, and greys out any that won't fit.
+  - **Recognizes an installed copy:** says whether it's updating, reinstalling or going back a version, and keeps your settings. It also imports a setup from the earlier command-line version.
 - **Private.** The AI runs on your PC, passwords are encrypted with Windows DPAPI, and the dashboard is password-protected.
