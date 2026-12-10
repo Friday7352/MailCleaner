@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- 2.3: phone home-screen app. On iPhone: Share > Add to Home Screen opens it full screen like an app. -->
+  <meta name="theme-color" content="#f7f7f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#2a2a2c" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mail Cleaner">
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <meta name="color-scheme" content="light dark">
+  <title>Mail Cleaner</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a84ff'/%3E%3Cpath d='M14 21h36v22H14z' fill='none' stroke='white' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 12 16-12' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div id="gate" class="gate" hidden></div>
+
+  <div id="app" class="app" hidden>
+    <header class="toolbar">
+      <div class="brand"><span class="brand-icon" aria-hidden="true"></span>Mail Cleaner</div>
+      <div id="state-pill" class="pill"></div>
+      <div class="toolbar-actions">
+        <button id="btn-pause" class="tb-btn"></button>
+        <button id="btn-check" class="tb-btn" title="Check all mailboxes now"></button>
+        <button id="btn-gpu" class="tb-btn" title="Use the GPU for the AI"></button>
+      </div>
+      <label class="search"><span class="search-icon" aria-hidden="true"></span>
+        <input id="search" type="search" placeholder="Search" autocomplete="off"></label>
+    </header>
+
+    <div class="panes">
+      <nav class="sidebar" id="sidebar" aria-label="Sections"></nav>
+      <section class="list-pane" id="list-pane" aria-label="List"></section>
+      <section class="detail-pane" id="detail-pane" aria-label="Details"></section>
+    </div>
+    <!-- 2.3: phone only (hidden on wider screens by CSS) -->
+    <button id="m-back" class="m-back" type="button" aria-label="Back"></button>
+    <nav id="tabbar" class="tabbar" aria-label="Main"></nav>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="modal" class="modal-backdrop" hidden><div class="modal" role="dialog" aria-modal="true"></div></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

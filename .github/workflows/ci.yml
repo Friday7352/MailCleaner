@@ -1,0 +1,52 @@
+# Runs the tests on every push and pull request, and builds the installer so a broken build shows up early.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    # Windows is what the app runs on; the suite is developed on Linux, so a Windows-only test failure is
+    # reported without blocking the installer build.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install
+        run: python -m pip install -r requirements.txt pytest httpx pyflakes
+      - name: Lint
+        run: python -m pyflakes mailcleaner tests
+      - name: Test
+        run: python -m pytest -q
+
+  installer:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install NSIS and Pillow
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis
+          python -m pip install pillow
+      - name: Build installer
+        run: bash installer/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*.exe
+          retention-days: 14

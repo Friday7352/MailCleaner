@@ -1,0 +1,44 @@
+# Publishing a release: bump the version (see README > Releasing), then push a tag like v1.0.0.
+# This builds "Mail Cleaner Setup 1.0.0.exe" and attaches it to a GitHub Release with the notes from CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the tag matches the app version
+        run: |
+          APP=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if [ "v$APP" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match pyproject.toml version $APP"; exit 1
+          fi
+          echo "VERSION=$APP" >> "$GITHUB_ENV"
+      - name: Test
+        run: |
+          python -m pip install -r requirements.txt pytest httpx
+          python -m pytest -q
+      - name: Build installer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis
+          bash installer/build.sh
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## "v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          printf '\n---\nDownload **Mail Cleaner Setup %s.exe** below and run it. Updating keeps all your settings.\n' "$VERSION" >> notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Mail Cleaner ${{ env.VERSION }}
+          body_path: notes.md
+          files: dist/*.exe

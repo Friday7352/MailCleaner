@@ -1,0 +1,10 @@
+requests>=2.31
+google-api-python-client>=2.100
+google-auth-oauthlib>=1.2
+msal>=1.28
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+pystray>=0.19
+pillow>=10
+segno>=1.6

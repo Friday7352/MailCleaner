@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mailcleaner"
+version = "1.0.0"
+description = "Quarantine ads and file email in Gmail and Hotmail with a local Ollama model"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.31",
+    "google-api-python-client>=2.100",
+    "google-auth-oauthlib>=1.2",
+    "msal>=1.28",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "python-multipart>=0.0.9",
+    "pystray>=0.19",
+    "pillow>=10",
+    "segno>=1.6",
+]
+
+[tool.setuptools]
+packages = ["mailcleaner", "mailcleaner.providers", "mailcleaner.web"]
+
+[tool.setuptools.package-data]
+"mailcleaner.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

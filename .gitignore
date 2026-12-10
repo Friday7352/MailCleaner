@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Build output (the installer is built by GitHub Actions on release)
+build/
+dist/
+*.exe
+installer/icon.ico
+
+# Local data: never commit mail history, settings or secrets
+data/
+*.db
+*.db-journal
+secrets.bin
+allow_network.txt
+import_from.txt
+logs/
+config.toml
+gmail_client*.json
+client_secret*.json
+token*.json
+
+# One-time helper for the first push (not part of the app)
+push-to-github.ps1
+docs/superpowers/
