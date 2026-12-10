@@ -242,7 +242,7 @@ switch ($Step) {
         $default = if ($current -and (($names -contains $current) -or $have.ContainsKey($current))) { $current } else { $rec }
 
         $gpuText = if ($usable) { "$gpu ($vram GB)" } elseif ($gpu) { $gpu } else { "none found" }
-        $summary = "Graphics: $gpuText.   Memory: $ram GB.   Free space on ${drive}: $free GB."
+        $summary = "Graphics: $gpuText.   Memory: $ram GB.   Free space: $free GB on drive $drive"
         if ($usable) { $summary += "   Recommended fits your graphics card." } else { $summary += "   No supported graphics card, so the AI runs on the CPU: smaller models are quicker." }
         if (-not $ollamaInstalled) { $summary += "   Ollama will be installed." }
         $lines = @("[system]", "summary=$summary", "ollama=$([int]$ollamaInstalled)", "default=$default", "current=$current", "count=$($opts.Count)")
