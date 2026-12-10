@@ -13,7 +13,7 @@ ManifestDPIAware true
 !include "WordFunc.nsh"          ; ${VersionCompare}
 
 !define APP      "Mail Cleaner"
-!define VERSION  "1.0.0"
+!define VERSION  "1.1.0"
 !define PUBLISHER "Friday"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MailCleaner"
 !define RUNKEY   "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -198,6 +198,7 @@ Section "Mail Cleaner (required)" SecMain
   DetailPrint "Stopping any running copy..."
   SetOutPath "$INSTDIR"
   File "setup-helper.ps1"
+  File "updater.ps1"
   File "icon.ico"
   nsExec::ExecToLog '${HELPER} -Step stop'
   Pop $0
@@ -213,6 +214,10 @@ Section "Mail Cleaner (required)" SecMain
     MessageBox MB_ICONSTOP "Setup couldn't finish installing Python packages (code $0). See the details above, fix the problem, and run Setup again."
     Abort
   ${EndIf}
+
+  DetailPrint "Setting up in-app updates..."
+  nsExec::ExecToLog '${HELPER} -Step updater -InstallDir "$INSTDIR"'
+  Pop $0
 
   SetOutPath "$INSTDIR"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" "-m mailcleaner tray" "$INSTDIR\icon.ico" 0 SW_SHOWNORMAL "" "Start Mail Cleaner"
@@ -243,6 +248,7 @@ Section "Phone and other computers on my network" SecLan
   DetailPrint "Allowing other devices on your network..."
   nsExec::ExecToLog '${HELPER} -Step network -Allow 1 -InstallDir "$INSTDIR"'
   Pop $0
+  WriteRegDWORD HKLM "${UNINSTKEY}" "LanAccess" 1  ; remembered for updates
 SectionEnd
 
 Section "Install Ollama if it's missing" SecOllama
@@ -273,6 +279,7 @@ Section "-network off"  ; hidden: runs when the network box is unticked, closing
   ${IfNot} ${SectionIsSelected} ${SecLan}
     nsExec::ExecToLog '${HELPER} -Step network -Allow 0 -InstallDir "$INSTDIR"'
     Pop $0
+    WriteRegDWORD HKLM "${UNINSTKEY}" "LanAccess" 0
   ${EndIf}
 SectionEnd
 
@@ -307,6 +314,25 @@ Function .onInit
       StrCpy $UpdateKind "prerelease"
     ${Else}
       StrCpy $UpdateKind "newer"
+    ${EndIf}
+  ${EndIf}
+
+  ; Updating: start from the choices made last time (in-app updates run Setup silently, so this is what
+  ; keeps a phone-access, startup or desktop-shortcut choice from being reset).
+  ${If} $OldVer != ""
+    ClearErrors
+    ReadRegDWORD $R2 HKLM "${UNINSTKEY}" "LanAccess"
+    ${IfNot} ${Errors}
+    ${AndIf} $R2 == 0
+      !insertmacro UnselectSection ${SecLan}
+    ${EndIf}
+    ReadRegStr $R2 HKCU "${RUNKEY}" "${APP}"
+    ${If} $R2 == ""
+      !insertmacro UnselectSection ${SecStartup}
+    ${EndIf}
+    SetShellVarContext all
+    ${IfNot} ${FileExists} "$DESKTOP\${APP}.lnk"
+      !insertmacro UnselectSection ${SecDesktop}
     ${EndIf}
   ${EndIf}
 
@@ -367,6 +393,8 @@ Section "Uninstall"
   ${If} ${FileExists} "$INSTDIR\setup-helper.ps1"
     nsExec::ExecToLog '${HELPER} -Step stop'
     Pop $0
+    nsExec::ExecToLog '${HELPER} -Step removeupdater'
+    Pop $0
   ${EndIf}
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Mail Cleaner dashboard"'
   Pop $0
@@ -376,6 +404,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\.venv"
   Delete "$INSTDIR\setup-helper.ps1"
+  Delete "$INSTDIR\updater.ps1"
   Delete "$INSTDIR\icon.ico"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

@@ -38,6 +38,13 @@ def make_session(key: str, days: int = 30, now: float | None = None) -> str:
     return f"{payload}.{sig}"
 
 
+def session_expires(key: str, token: str | None, now: float | None = None) -> int | None:
+    """The expiry time (Unix seconds) of a valid session token, or None if it's invalid or expired."""
+    if not check_session(key, token, now):
+        return None
+    return int(token.split(".")[1])
+
+
 def check_session(key: str, token: str | None, now: float | None = None) -> bool:
     if not token or not key:
         return False

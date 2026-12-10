@@ -1,5 +1,6 @@
 # Mail Cleaner installer helper. Called by Setup.exe, one step at a time:
 #   -Step detect | stop | python | ollama | model -Model NAME | setmodel -Model NAME | import | network -Allow 1|0
+#         | updater | removeupdater
 # Exit code 0 = success. Anything else stops the install with the message printed last.
 param(
     [Parameter(Mandatory = $true)][string]$Step,
@@ -258,6 +259,31 @@ switch ($Step) {
         # Hands the model chosen in the installer to the app (read at its next start, then deleted).
         New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
         [IO.File]::WriteAllText((Join-Path $DataDir "model.txt"), $Model)  # no BOM
+        exit 0
+    }
+
+    "updater" {
+        # The "Mail Cleaner Updater" task: runs updater.ps1 with this account's administrator rights, without a
+        # UAC prompt, when the app starts it (schtasks /Run). Only while this user is signed in. It has no schedule.
+        $script = Join-Path $InstallDir "updater.ps1"
+        $who = "$env:USERDOMAIN\$env:USERNAME"
+        try {
+            Unregister-ScheduledTask -TaskName "Mail Cleaner Updater" -Confirm:$false -ErrorAction SilentlyContinue
+            $action = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" `
+                -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
+            $principal = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Highest
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+            Register-ScheduledTask -TaskName "Mail Cleaner Updater" -Action $action -Principal $principal -Settings $settings `
+                -Description "Installs Mail Cleaner updates started from its dashboard." -ErrorAction Stop | Out-Null
+            Say "Set up in-app updates"
+        } catch {
+            Say "Note: couldn't set up in-app updates ($($_.Exception.Message)). Updates can still be installed by running the new installer."
+        }
+        exit 0
+    }
+
+    "removeupdater" {
+        Unregister-ScheduledTask -TaskName "Mail Cleaner Updater" -Confirm:$false -ErrorAction SilentlyContinue
         exit 0
     }
 

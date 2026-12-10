@@ -160,7 +160,7 @@ async function showGate() {
         e.preventDefault();
         try { await api("POST", "/api/login", { password: pw.value, remember: rem.checked }); gate.hidden = true; start(); }
         catch (x) { err.textContent = x.message; pw.select(); }
-      } }, pw, h("label", { class: "check" }, rem, h("span", {}, "Keep me signed in for 30 days")), err,
+      } }, pw, h("label", { class: "check" }, rem, h("span", {}, "Keep me signed in on this device")), err,
         h("button", { class: "btn primary", type: "submit" }, "Sign in")));
   }
   gate.replaceChildren(card);
@@ -866,6 +866,7 @@ async function fixProblem(p) {
   if (f.control) return control(f.control, "Checking resumed");
   if (f.recheck) { toast("Checking again…"); return renderHome(true); }
   go(f.view, f.mailbox ? { mailbox: f.mailbox } : {});
+  if (f.anchor) setTimeout(() => { const el = document.getElementById(f.anchor); if (el) el.scrollIntoView({ block: "start" }); }, 600);
 }
 function problemCard(p) {
   return h("div", { class: `hp-card ${p.level}` },
@@ -1058,7 +1059,7 @@ async function renderLogs() {
 // ---------- settings ----------
 async function renderSettings() {
   setWide(true);
-  const [s, ab] = await act(() => Promise.all([api("GET", "/api/settings"), api("GET", "/api/about")]));
+  const [s, ab, up] = await act(() => Promise.all([api("GET", "/api/settings"), api("GET", "/api/about"), api("GET", "/api/update")]));
   const save = async (patch, msg) => { await act(() => api("PUT", "/api/settings", patch), msg || "Saved"); refreshStatus(); };
   const sw = (key, checked, msg) => { const i = h("input", { type: "checkbox", checked }); i.addEventListener("change", () => save({ [key]: i.checked }, msg && msg(i.checked))); return h("label", { class: "switch" }, i, h("span", {})); };
   const setting = (title, help, control) => h("div", { class: "setting" }, h("div", { class: "t" }, h("b", {}, title), h("span", {}, help)), h("div", { class: "c" }, control));
@@ -1107,12 +1108,76 @@ async function renderSettings() {
         h("button", { class: "btn", onclick: async () => { await save({ discord_webhook: hook.value }, hook.value ? "Webhook saved" : "Webhook removed"); hook.value = ""; renderSettings(); } }, hook.placeholder.startsWith("Saved") ? "Replace" : "Save"),
         s.discord_set ? h("button", { class: "btn", onclick: () => act(() => api("POST", "/api/test/discord"), "Test message sent") }, "Send test") : null,
         s.discord_set ? h("button", { class: "btn danger", onclick: async () => { await save({ discord_webhook: "" }, "Webhook removed"); renderSettings(); } }, "Remove") : null))),
+    ...updateSettings(up, setting, sw),
     ...extraSettings(ab, setting),
     h("div", { class: "group-h" }, "Dashboard password"),
     h("div", { class: "group" }, h("div", { class: "setting" }, h("div", { class: "inline", style: "flex:1" }, cur, nw,
       h("button", { class: "btn", onclick: async () => { await act(() => api("POST", "/api/settings/password", { current: cur.value, new: nw.value }), "Password changed. Other browsers are signed out."); cur.value = nw.value = ""; } }, "Change")))),
     h("div", { class: "group" }, h("div", { class: "setting" }, h("div", { class: "t" }, h("b", {}, "Sign out"), h("span", {}, "Signs this browser out of the dashboard.")),
       h("button", { class: "btn", onclick: async () => { await api("POST", "/api/logout"); showGate(); } }, "Sign out")))));
+}
+
+// ---------- settings: updates (1.1) ----------
+// Checks GitHub once a day (or on "Check now"). "Update now" downloads the new installer, checks it, and installs
+// it in the background; Mail Cleaner restarts and this page reloads by itself.
+function updateSettings(up, setting, sw) {
+  const status = h("div", { class: "t" });
+  const btns = h("div", { class: "c" });
+  const notes = h("div", { class: "changes", hidden: true });
+  const paint = (u) => {
+    const busy = u.state && ["downloading", "installing"].includes(u.state.stage);
+    const checked = u.checked_at ? `Checked ${ago(u.checked_at)}.` : "Not checked yet.";
+    let title, line;
+    if (busy) { title = u.state.stage === "installing" ? `Installing ${u.latest}` : `Downloading ${u.latest}`; line = u.state.message; }
+    else if (u.available) { title = `Version ${u.latest} is available`; line = `You have ${u.current}. Your settings are kept when you update.`; }
+    else if (u.error) { title = `Mail Cleaner ${u.current}`; line = u.error; }
+    else { title = `Mail Cleaner ${u.current}`; line = `You're up to date. ${checked}`; }
+    if (u.state && u.state.stage === "error") line = u.state.message;
+    status.replaceChildren(h("b", {}, title), h("span", {}, line));
+    const check = h("button", { class: "btn", disabled: busy, onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = "Checking…";
+      const r = await act(() => api("POST", "/api/update/check")); if (r) paint(r);
+    } }, "Check now");
+    const install = u.available ? h("button", { class: "btn primary", disabled: busy || !u.can_install,
+      title: u.can_install ? "" : u.cannot_reason, onclick: () => startUpdate(u) }, busy ? "Updating…" : "Update now") : null;
+    btns.replaceChildren(...[install, check].filter(Boolean));
+    if (u.available && u.notes) {
+      notes.replaceChildren(h("b", {}, `What's new in ${u.latest}`), h("pre", { class: "notes" }, u.notes.replace(/\*\*/g, "")));
+      notes.hidden = false;
+    } else notes.hidden = true;
+    if (u.available && !u.can_install && u.cannot_reason) notes.prepend(h("div", { class: "note" }, u.cannot_reason));
+    if (busy) setTimeout(async () => { try { const r = await api("GET", "/api/update"); paint(r); if (r.state.stage === "installing") waitForRestart(r.latest); } catch (_) { waitForRestart(u.latest); } }, 2000);
+  };
+  paint(up);
+  return [h("div", { class: "group-h", id: "updates" }, "Updates"),
+    h("div", { class: "group" }, h("div", { class: "setting" }, status, btns), notes,
+      setting("Install updates automatically", "When a new version is out, install it between mail checks. Off: just let me know.",
+        sw("auto_update", up.auto_update, (v) => v ? "Updates will install automatically" : "You'll be told about updates"))) ];
+}
+async function startUpdate(u) {
+  if (!await confirmBox(`Update to ${u.latest}?`, "Mail Cleaner downloads the update, checks it, and installs it. It stops for about a minute and starts again by itself. Your settings, mailboxes and history are kept.", "Update now")) return;
+  const r = await act(() => api("POST", "/api/update/install")); if (r) renderSettings();
+}
+// While the installer runs the dashboard goes away for a bit: show that, and reload once the new version answers.
+function waitForRestart(version) {
+  if (document.getElementById("update-overlay")) return;
+  const msg = h("p", {}, "Mail Cleaner is installing the update and will be back in about a minute. This page reloads by itself.");
+  document.body.append(h("div", { id: "update-overlay", class: "modal-backdrop" },
+    h("div", { class: "modal" }, h("h3", {}, `Updating to ${version}…`), msg, h("div", { class: "spin big" }))));
+  const started = Date.now();
+  const poll = async () => {
+    try {
+      const r = await fetch("/api/session", { cache: "no-store" });
+      const s = await r.json();
+      if (s.version === version) { location.reload(); return; }
+    } catch (_) { /* restarting */ }
+    if (Date.now() - started > 8 * 60000) {
+      msg.textContent = "This is taking longer than expected. Check the server, or reload this page in a minute.";
+      return;
+    }
+    setTimeout(poll, 3000);
+  };
+  setTimeout(poll, 5000);
 }
 
 // ---------- settings: phone access, backup & restore, about (2.3) ----------
@@ -1136,7 +1201,8 @@ function extraSettings(ab, setting) {
       h("div", { class: "t" }, h("b", {}, "Open Mail Cleaner on your phone"),
         h("span", {}, "Connect your phone to the same Wi-Fi, then scan this code with the camera or type the address."),
         h("div", { class: "addr" }, ...urls.map((u) => h("code", {}, u))),
-        h("span", {}, "On iPhone, tap Share, then ", h("strong", {}, "Add to Home Screen"), " so it opens like an app.")),
+        h("span", {}, "On iPhone, tap Share, then ", h("strong", {}, "Add to Home Screen"), " so it opens like an app. ",
+          "Sign in once inside that app (iPhone keeps it separate from Safari) and it stays signed in.")),
       h("div", { class: "c" }, qr)));
   // Backup & restore
   const file = h("input", { type: "file", accept: ".json,application/json", hidden: true });

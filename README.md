@@ -59,7 +59,7 @@ You need **64-bit Windows 10 or 11**, an internet connection for setup, and 1 to
    - **Gmail:** your address plus an [app password](https://myaccount.google.com/apppasswords). This needs 2-Step Verification turned on.
    - **Hotmail / Outlook.com:** the client ID of a free Azure app registration. The dashboard walks you through creating one, then shows a Microsoft sign-in code.
 
-**Updating:** run the new installer over the old one. Your mailboxes, passwords, filters, settings and history are all kept.
+**Updating:** from version 1.1.0 on, open **Settings → Updates** and click **Update now**, or turn on automatic updates. Mail Cleaner downloads the new version from this page's Releases, checks it against the published checksum, installs it, and restarts by itself. You can also run a new installer over the old one. Either way, your mailboxes, passwords, filters, settings and history are kept.
 
 ### Open it on your phone
 
@@ -135,10 +135,10 @@ How the code is laid out:
 2. Add the notes to `CHANGELOG.md` and to `mailcleaner/about.py`. The second is the "What's new" box; a test checks it's there.
 3. Commit, then tag and push:
    ```bash
-   git tag v1.0.0
+   git tag v1.1.0
    git push origin main --tags
    ```
-   GitHub Actions runs the tests, builds the installer and publishes it as a Release with the changelog notes.
+   GitHub Actions runs the tests, builds the installer and publishes it as a Release with the changelog notes and a `SHA256SUMS.txt`. Installed copies see the new version in **Settings → Updates** within a day.
 
 ## License
 

@@ -14,7 +14,7 @@ from .db import Database
 FORMAT = 1
 APP = "Mail Cleaner"
 # Settings that describe this machine's state rather than your preferences stay out of backups.
-SKIP_SETTINGS = {"paused", "last_report_at", "dashboard_port", "seen_version", "allow_network"}
+SKIP_SETTINGS = {"paused", "last_report_at", "dashboard_port", "seen_version", "allow_network", "update_info"}
 RULE_FIELDS = ("name", "enabled", "builtin", "match", "timing", "days", "actions")
 MAILBOX_FIELDS = ("name", "kind", "address", "client_id", "quarantine_name", "dry_run", "enabled")
 KINDS = {"gmail_imap", "gmail", "outlook"}

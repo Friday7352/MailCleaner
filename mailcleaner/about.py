@@ -3,6 +3,11 @@ from __future__ import annotations
 
 # Newest first. Short, plain lines: this is what the "What's new" box shows after an update.
 CHANGES: list[tuple[str, list[str]]] = [
+    ("1.1.0", [
+        "Updates from the app: Settings > Updates shows when a new version is out, and Update now installs it. You can also turn on automatic updates.",
+        "Stays signed in on your phone, including the home-screen app, until you sign out.",
+        "The installer checks your graphics card and free space, and recommends an AI model that fits.",
+    ]),
     ("1.0.0", [
         "Home page: see at a glance if everything is working, today's numbers and a 14-day chart.",
         "Problems show at the top with a button to fix them, like a mailbox that needs to sign in again.",

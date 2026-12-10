@@ -25,10 +25,12 @@ SETTINGS_DEFAULTS: dict[str, str] = {
     "report_day": "6",          # Monday=0 ... Sunday=6
     "report_time": "09:00",
     "last_report_at": "",
-    "seen_version": "",  # last version whose "What's new" was shown
+    "seen_version": "",
+    "auto_update": "0",         # install new versions automatically (off: just tell me)
+    "update_info": "",          # last update check, JSON  # last version whose "What's new" was shown
 }
 
-BOOL_KEYS = {"use_gpu", "unload_after_check", "paused", "report_enabled", "allow_network"}
+BOOL_KEYS = {"use_gpu", "unload_after_check", "paused", "report_enabled", "allow_network", "auto_update"}
 
 
 def get(db: Database, key: str) -> str:

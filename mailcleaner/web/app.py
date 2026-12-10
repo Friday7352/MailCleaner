@@ -13,7 +13,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import about, auth, backup, explain, logview, mailhtml, migrate, paths, report, rules as rules_mod, runtime, winutil
+from .. import about, auth, backup, updates, explain, logview, mailhtml, migrate, paths, report, rules as rules_mod, runtime, winutil
 from ..models import CATEGORIES
 from ..providers import test_gmail_imap
 from ..vault import app_password_key, token_cache_key
@@ -21,6 +21,7 @@ from ..vault import app_password_key, token_cache_key
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 COOKIE = "mc_session"
+REMEMBER_DAYS = 400
 SESSION_KEY = "session_key"
 VIEWS = ("activity", "quarantine", "preview", "filtered", "errors")
 
@@ -51,9 +52,28 @@ def create_app(service, log_dir: Path | None = None) -> FastAPI:
             raise HTTPException(401, "Sign in first")
 
     def set_cookie(resp: Response, remember: bool) -> None:
-        days = 30 if remember else 1
-        resp.set_cookie(COOKIE, auth.make_session(vault.get(SESSION_KEY), days), max_age=days * 86400 if remember
-                        else None, httponly=True, samesite="strict")
+        # "Keep me signed in" = a long-lived cookie (400 days, the most browsers allow) that the middleware below
+        # renews as you use the dashboard, so you stay signed in until you sign out or change the password.
+        # Otherwise a browser-session cookie that also expires on the server after a day.
+        # SameSite=Lax, not Strict: iPhone home-screen web apps and links opened from other apps don't send
+        # Strict cookies on the first page load, which signed phones out. Lax still blocks cross-site POSTs.
+        days = REMEMBER_DAYS if remember else 1
+        resp.set_cookie(COOKIE, auth.make_session(vault.get(SESSION_KEY), days),
+                        max_age=days * 86400 if remember else None, expires=days * 86400 if remember else None,
+                        httponly=True, samesite="lax", path="/")
+
+    @app.middleware("http")
+    async def renew_session(request: Request, call_next):
+        response = await call_next(request)
+        token = request.cookies.get(COOKIE)
+        if token and request.url.path.startswith("/api/") and request.url.path != "/api/logout":
+            expires = auth.session_expires(vault.get(SESSION_KEY, ""), token)
+            now = time.time()
+            # A remembered session (more than a day left) issued over a day ago: renew it for another 400 days.
+            if expires and expires - now > 86400 and expires - now < (REMEMBER_DAYS - 1) * 86400 \
+                    and "set-cookie" not in response.headers:
+                set_cookie(response, True)
+        return response
 
     def row_or_404(row_id: int) -> dict:
         row = db.decision(row_id)
@@ -580,7 +600,7 @@ def create_app(service, log_dir: Path | None = None) -> FastAPI:
             db.set_setting("model", str(body["model"]).strip())
         if body.get("ollama_url"):
             db.set_setting("ollama_url", str(body["ollama_url"]).strip())
-        for key in ("unload_after_check", "report_enabled"):
+        for key in ("unload_after_check", "report_enabled", "auto_update"):
             if key in body:
                 db.set_setting(key, "1" if body[key] else "0")
         if "use_gpu" in body:
@@ -673,6 +693,24 @@ def create_app(service, log_dir: Path | None = None) -> FastAPI:
         if not svg:
             raise HTTPException(404, "QR codes need the segno package")
         return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+    # ---- updates (1.1) ----------------------------------------------------
+    @app.get("/api/update", dependencies=A)
+    def update_status():
+        return service.update_status()
+
+    @app.post("/api/update/check", dependencies=A)
+    def update_check():
+        service.check_updates()
+        return service.update_status()
+
+    @app.post("/api/update/install", dependencies=A)
+    def update_install():
+        try:
+            service.start_update()
+        except updates.UpdateError as e:
+            raise HTTPException(400, str(e))
+        return service.update_status()
 
     # ---- backup & restore (2.3) -----------------------------------------
     @app.get("/api/backup", dependencies=A)

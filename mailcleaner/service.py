@@ -4,6 +4,7 @@ Shared by the tray app, the headless `serve` command and the dashboard API.
 """
 from __future__ import annotations
 
+import json
 import logging
 import secrets as pysecrets
 import smtplib
@@ -11,7 +12,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import health, report, runtime
+from . import health, report, runtime, updates
 from .classifier import OllamaClassifier
 from .config import MailboxConfig
 from .db import Database
@@ -22,7 +23,7 @@ from .providers import make_provider, outlook_auth
 from .vault import SecretStore
 
 log = logging.getLogger(__name__)
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MAX_EVENTS = 1000
 DISCORD_KEY = "discord_webhook"
 
@@ -69,6 +70,8 @@ class Service:
         self.jobs: dict[str, object] = {}
         self.listeners: list = []  # callables run when status changes (tray icon)
         self.ai_probe = health.AIProbe(self.classifier)
+        self.updater = updates.Updater(VERSION)
+        self._load_update_info()
 
     # ---- config ----------------------------------------------------------
     def reload(self) -> None:
@@ -135,7 +138,13 @@ class Service:
     def problems(self, boxes: list[dict] | None = None, recheck: bool = False) -> list[dict]:
         if boxes is None:
             boxes = [{**m, "error": (self.db.last_run(m["name"]) or {}).get("error")} for m in self.db.mailboxes()]
-        return health.problems(self.ai_probe.check(force=recheck), boxes, self.paused, self.db.preview_counts())
+        probs = health.problems(self.ai_probe.check(force=recheck), boxes, self.paused, self.db.preview_counts())
+        info = self.updater.info or {}
+        if info.get("available"):
+            probs.append({"id": "update", "level": "tip", "title": f"Mail Cleaner {info.get('latest')} is available",
+                          "detail": "Install it from Settings in one click. Your settings are kept.",
+                          "fix": {"label": "See what's new", "view": "settings", "anchor": "updates"}})
+        return probs
 
     def status(self) -> dict:
         boxes = []
@@ -277,11 +286,68 @@ class Service:
                 self.maybe_send_report()
             except Exception:
                 log.exception("report check failed")
+            try:
+                self.maybe_check_updates()
+            except Exception:
+                log.exception("update check failed")
             wait = self.interval_seconds()
             self.next_check = datetime.now(timezone.utc) + timedelta(seconds=wait)
             self._changed()
             self._wake.wait(wait)
             self._wake.clear()
+
+    # ---- updates (1.1) ---------------------------------------------------
+    def _load_update_info(self) -> None:
+        raw = runtime.get(self.db, "update_info")
+        try:
+            info = json.loads(raw) if raw else {}
+        except ValueError:
+            info = {}
+        # A stored "available" from before an update was installed is stale once we're on that version.
+        if info.get("latest") and not updates.newer(info["latest"], VERSION):
+            info["available"] = False
+        self.updater.info = info
+
+    def check_updates(self) -> dict:
+        info = self.updater.check()
+        self.db.set_setting("update_info", json.dumps(info))
+        self._changed()
+        return info
+
+    def maybe_check_updates(self) -> None:
+        """Once a day. With automatic updates on, installs a new version between checks."""
+        if not self.updater.due((self.updater.info or {}).get("checked_at")):
+            return
+        info = self.check_updates()
+        if info.get("available") and runtime.get_bool(self.db, "auto_update") and self.updater.can_install()[0]:
+            log.info("Installing update %s automatically", info.get("latest"))
+            self.start_update()
+
+    def start_update(self) -> dict:
+        """Download and install in the background; the dashboard follows self.updater.state."""
+        ok, why = self.updater.can_install()
+        if not ok:
+            raise updates.UpdateError(why)
+        if self.updater.state.get("stage") in ("downloading", "installing"):
+            return self.updater.state
+
+        def work():
+            updates.wait_quiet(self)
+            try:
+                self.updater.install()
+            except updates.UpdateError as e:
+                log.warning("Update not installed: %s", e)
+
+        self.updater._set("downloading", "Starting the download", 0)
+        threading.Thread(target=work, name="mailcleaner-update", daemon=True).start()
+        return self.updater.state
+
+    def update_status(self) -> dict:
+        info = dict(self.updater.info or {})
+        info["current"] = VERSION
+        ok, why = self.updater.can_install()
+        return {**info, "can_install": ok, "cannot_reason": why, "state": self.updater.state,
+                "auto_update": runtime.get_bool(self.db, "auto_update")}
 
     def start(self) -> threading.Thread:
         self._thread = threading.Thread(target=self.loop, name="mailcleaner-poller", daemon=True)

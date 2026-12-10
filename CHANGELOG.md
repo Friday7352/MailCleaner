@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- **Updates from the app.** Settings → Updates shows when a new version is out, with its notes. **Update now** downloads it, checks it against the checksum published with the release, and installs it in the background. Mail Cleaner restarts by itself, and the dashboard reloads when it's back, so you don't need to download the installer again. You can also turn on automatic updates. This works from your phone too.
+- **Stays signed in.** "Keep me signed in on this device" now lasts until you sign out, renewing itself as you use the dashboard, instead of ending after 30 days. It also works in the iPhone home-screen app and when you open the dashboard from a link, which used to sign phones out.
+- **Installer:**
+  - The AI model page checks your graphics card, memory and free space, recommends a model that fits, and marks models you already have.
+  - The installer says whether it's updating, reinstalling or going back a version.
+  - Updates keep your earlier choices for phone access, start at sign-in and the desktop shortcut.
+
 ## 1.0.0
 
 First public release.

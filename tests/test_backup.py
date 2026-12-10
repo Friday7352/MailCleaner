@@ -103,9 +103,10 @@ def test_whats_new_shows_once_for_existing_setups(db, tmp_path):
 
 
 def test_notes_and_qr():
-    assert [n["version"] for n in about.notes_since(None)] == ["1.0.0"]
-    assert about.notes_since("1.0.0") == []
-    assert [n["version"] for n in about.notes_since("2.2.3")] == ["1.0.0"]  # pre-release builds were numbered higher
+    assert [n["version"] for n in about.notes_since(None)] == ["1.1.0", "1.0.0"]
+    assert [n["version"] for n in about.notes_since("1.0.0")] == ["1.1.0"]
+    assert about.notes_since("1.1.0") == []
+    assert [n["version"] for n in about.notes_since("2.2.3")] == ["1.1.0"]  # pre-release builds were numbered higher
     assert about.CHANGES[0][0] == VERSION, "add release notes for the new version"
     svg = about.qr_svg("http://192.168.1.20:8765")
     assert svg is None or (svg.startswith("<svg") and 'xmlns="http://www.w3.org/2000/svg"' in svg)

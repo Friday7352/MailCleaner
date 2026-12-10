@@ -152,3 +152,37 @@ def test_pages_static_assets(db, tmp_path):
     c = client_for(svc)
     for path in ("/static/app.js", "/static/app.css"):
         assert c.get(path).status_code == 200, path
+
+
+def test_remembered_session_is_long_lived_lax_and_renews(db, tmp_path):
+    import time as _time
+    from mailcleaner.web.app import COOKIE, REMEMBER_DAYS
+    svc, _, vault = build(db, tmp_path)
+    c = client_for(svc, LAN)
+    r = c.post("/api/login", json={"password": "pw123456", "remember": True})
+    header = r.headers["set-cookie"].lower()
+    assert "samesite=lax" in header and "httponly" in header and f"max-age={REMEMBER_DAYS * 86400}" in header
+    # A session issued 10 days ago (390 days left) is renewed on the next visit...
+    old = auth.make_session(vault.get("session_key"), REMEMBER_DAYS - 10)
+    c.cookies.clear()
+    r = c.get("/api/status", headers={"cookie": f"{COOKIE}={old}"})
+    assert r.status_code == 200 and "set-cookie" in r.headers
+    left = auth.session_expires(vault.get("session_key"), r.cookies.get(COOKIE)) - _time.time()
+    assert left > (REMEMBER_DAYS - 1) * 86400
+    # ...a fresh one isn't re-sent on every request,
+    fresh = r.cookies.get(COOKIE)
+    assert "set-cookie" not in c.get("/api/status", headers={"cookie": f"{COOKIE}={fresh}"}).headers
+    # and a short "don't keep me signed in" session is never stretched.
+    c2 = client_for(svc, LAN)
+    r = c2.post("/api/login", json={"password": "pw123456", "remember": False})
+    assert "max-age" not in r.headers["set-cookie"].lower()
+    assert "set-cookie" not in c2.get("/api/status").headers
+
+
+def test_password_change_still_signs_out_old_sessions(db, tmp_path):
+    svc, _, vault = build(db, tmp_path)
+    c = signed_in(svc)
+    other = signed_in(svc)
+    assert c.post("/api/settings/password", json={"current": "pw123456", "new": "newpass99"}).status_code == 200
+    assert c.get("/api/status").status_code == 200
+    assert other.get("/api/status").status_code == 401

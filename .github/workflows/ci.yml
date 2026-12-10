@@ -40,9 +40,13 @@ jobs:
       - name: Syntax check (Windows PowerShell 5.1)
         shell: powershell
         run: |
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\installer\setup-helper.ps1", [ref]$null, [ref]$errors) | Out-Null
-          if ($errors) { $errors | ForEach-Object { Write-Output "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
+          $bad = 0
+          foreach ($f in "setup-helper.ps1", "updater.ps1") {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile("$PWD\installer\$f", [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $bad++; $errors | ForEach-Object { Write-Output "${f}:$($_.Extent.StartLineNumber): $($_.Message)" } }
+          }
+          if ($bad) { exit 1 }
           Write-Output "No syntax errors"
       - name: PC check for the AI model page
         shell: powershell
@@ -56,6 +60,26 @@ jobs:
           if ($text -notmatch "(?m)^default=qwen2\.5:") { Write-Output "expected a recommended model"; exit 1 }
           if ($text -notmatch "(?m)^summary=Graphics: ") { Write-Output "expected a summary line"; exit 1 }
           if ($text -notmatch "Recommended") { Write-Output "expected one model marked Recommended"; exit 1 }
+      - name: In-app updater task and script
+        shell: powershell
+        run: |
+          $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+          & $ps -NoProfile -ExecutionPolicy Bypass -File installer\setup-helper.ps1 -Step updater -InstallDir "$PWD\installer"
+          $t = Get-ScheduledTask -TaskName "Mail Cleaner Updater" -ErrorAction SilentlyContinue
+          if (-not $t) { Write-Output "updater task wasn't created"; exit 1 }
+          Write-Output "Task runs: $($t.Actions[0].Execute) $($t.Actions[0].Arguments) as $($t.Principal.UserId), level $($t.Principal.RunLevel)"
+          if ($t.Principal.RunLevel -ne "Highest") { exit 1 }
+          # With nothing pending the updater must do nothing and exit cleanly.
+          & $ps -NoProfile -ExecutionPolicy Bypass -File installer\updater.ps1
+          if ($LASTEXITCODE -ne 0) { Write-Output "updater.ps1 exited with $LASTEXITCODE"; exit 1 }
+          # A pending update pointing outside the update folder must be refused.
+          $d = Join-Path $env:ProgramData "Mail Cleaner\update"; New-Item -ItemType Directory -Force $d | Out-Null
+          '{"installer":"C:\\Windows\\notepad.exe","sha256":"00","version":"9.9.9","from":"1.0.0"}' | Set-Content (Join-Path $d "pending.json")
+          & $ps -NoProfile -ExecutionPolicy Bypass -File installer\updater.ps1
+          if ($LASTEXITCODE -ne 1) { Write-Output "expected the updater to refuse"; exit 1 }
+          Get-Content (Join-Path $env:ProgramData "Mail Cleaner\logs\updater.log")
+          & $ps -NoProfile -ExecutionPolicy Bypass -File installer\setup-helper.ps1 -Step removeupdater
+          if (Get-ScheduledTask -TaskName "Mail Cleaner Updater" -ErrorAction SilentlyContinue) { Write-Output "task not removed"; exit 1 }
 
   installer:
     runs-on: ubuntu-latest
